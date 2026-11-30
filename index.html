@@ -101,6 +101,7 @@ input[type=date].inp{cursor:pointer}
 .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.grid>.s3{grid-column:span 3}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row.end{justify-content:flex-end}
 .sp{flex:1}
@@ -244,6 +245,10 @@ table.rt .r{text-align:right}
 .kc .k.f{border-color:hsl(38 92% 50%/.5);background:hsl(38 92% 50%/.1);color:hsl(32 80% 38%)}
 .dark .kc .k.f{color:hsl(38 92% 60%)}
 .kc.kk{margin-top:4px}
+.gizli{visibility:hidden}
+.ftog{display:none}
+@media (max-width:767px){.ftog{display:inline-flex}}
+.line .kk{grid-column:1/-1}
 .kg{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;min-width:0}
 .kg label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:hsl(var(--muted-foreground));text-align:left}
 .kg label i{font-style:normal;opacity:.8}
@@ -337,6 +342,10 @@ html:not(.dark) .lg-koyu{display:none!important}
   .main{padding:16px;gap:16px}
   .stats{grid-template-columns:minmax(0,1fr)}
   .g2,.g3,.g4,.lgup{grid-template-columns:minmax(0,1fr)}
+  .grid>.s3{grid-column:auto}
+  .filters:not(.acik)>:not(.f-ana):not(.ftog){display:none}
+  .filters .ftog{justify-self:start}
+  table.rt td.mgiz{display:none}
   .card,.cc{padding:16px}.ch{padding:16px 16px 0}
   .stat .sh{padding:16px 16px 6px}.stat .v{padding:0 16px}.stat .hint{padding:2px 16px 16px}
   .tw.glass{background:transparent;border:0;box-shadow:none}
@@ -373,6 +382,11 @@ html:not(.dark) .lg-koyu{display:none!important}
 }
 .cevrimdisi{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));z-index:150;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:hsl(var(--destructive));color:hsl(var(--destructive-foreground));font-size:13px;font-weight:600;box-shadow:0 10px 25px -5px rgba(0,0,0,.3)}
 .cevrimdisi svg{width:16px;height:16px}
+/* ekran geçişi: anında açılan ekranlarda dönen simge görünmez, kısa bir yumuşak geçiş olur */
+.spin.gec{opacity:0;animation:sp .7s linear infinite,gorun .01s linear .25s forwards}
+@keyframes gorun{to{opacity:1}}
+#v.gir{animation:vgir .18s ease-out}
+@keyframes vgir{from{opacity:.35}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 .mark-k{display:none}
@@ -443,6 +457,7 @@ const IC = {
   rezervler: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
   transfer: '<path d="M7 7h13l-3-3M17 17H4l3 3"/>',
   takimlar: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  filtre: '<path d="M3 5h18M6 12h12M10 19h4"/>',
   hesap: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
   yenile: '<path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
@@ -862,7 +877,7 @@ async function cikisYap() {
   canliDurdur();
   try { localStorage.removeItem('ofs_son_islem'); } catch {}
   await S.sb.auth.signOut();
-  S.prof = null; S.user = null;
+  S.prof = null; S.user = null; ONB.clear();
   ekranGiris();
 }
 
@@ -1093,10 +1108,52 @@ function iskelet() {
 }
 
 const VIEWS = {};
+/* Ekran önbelleği: bir ekrana tekrar girildiğinde son veri anında gösterilir,
+   taze veri arka planda gelir ve değiştiyse ekran sessizce güncellenir.
+   Aynı ekran bir işlemden sonra yeniden çizilirse (kaydet, sil…) önbellek temizlenir. */
+const ONB = new Map();
+let onbYenileme = false;
+async function onbellek(anahtar, getir) {
+  const no = S.rotaNo;
+  if (ONB.has(anahtar)) {
+    const eski = ONB.get(anahtar);
+    getir().then(y => {
+      ONB.set(anahtar, y);
+      const odak = document.activeElement?.tagName;
+      if (S.rotaNo === no && JSON.stringify(y) !== JSON.stringify(eski) && !document.querySelector('.ov') && !['INPUT', 'TEXTAREA', 'SELECT'].includes(odak)) {
+        onbYenileme = true; rotala(); onbYenileme = false;
+      }
+    }).catch(() => {});
+    return eski;
+  }
+  const y = await getir();
+  ONB.set(anahtar, y);
+  return y;
+}
+const sorgu = async q => { const {data, error} = await q; if (error) throw error; return data; };
+
+/* Telefonda filtre kutusu katlanır: yalnızca arama görünür, "Filtreler" ile diğerleri açılır */
+function filtreKatla(kap) {
+  $$('.filters', kap).forEach(f => {
+    if (f.dataset.katla || f.children.length < 3) return;
+    f.dataset.katla = '1';
+    const ana = [...f.children].find(c => c.querySelector('#q, #ara, #rq')) || f.children[0];
+    ana.classList.add('f-ana');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn sm ftog';
+    const yaz = () => { b.innerHTML = `${ic('filtre')} ${f.classList.contains('acik') ? 'Filtreleri gizle' : 'Filtreler'}`; };
+    b.onclick = () => { f.classList.toggle('acik'); yaz(); };
+    yaz();
+    f.appendChild(b);
+  });
+}
+
 function rotala() {
   if (!S.prof || !$('#v')) return;
   let r = (location.hash.replace(/^#\/?/, '') || 'panel').split('?')[0];
   if (!VIEWS[r] || (YONETICI_ROTA.has(r) && !yon())) r = 'panel';
+  if (r === S.rota && !onbYenileme) ONB.clear();
+  S.rotaNo = (S.rotaNo || 0) + 1;
   S.rota = r;
   S.canli = null;
   panelKirli = false;
@@ -1106,9 +1163,13 @@ function rotala() {
   $('#baslik').textContent = r === 'panel' ? `Hoş geldin, ${(S.prof.ad_soyad || '').split(' ')[0] || 'kullanıcı'}` : (BASLIK[r] || '');
   document.title = `${BASLIK[r] || ''} · ${firmaAdi()} Stok`;
   $('#ust').innerHTML = '';
-  $('#v').innerHTML = '<div class="spin"></div>';
+  const v = $('#v');
+  v.innerHTML = '<div class="spin gec"></div>';
+  v.classList.remove('gir'); void v.offsetWidth; v.classList.add('gir');
   bildirimGuncelle();
-  Promise.resolve(VIEWS[r]($('#v'))).catch(e => { $('#v').innerHTML = `<div class="glass empty">${esc(hataMesaji(e))}</div>`; });
+  const sonuc = VIEWS[r]($('#v'));
+  filtreKatla(v);
+  Promise.resolve(sonuc).then(() => filtreKatla(v)).catch(e => { $('#v').innerHTML = `<div class="glass empty">${esc(hataMesaji(e))}</div>`; });
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', rotala);
@@ -2005,8 +2066,29 @@ function fisTablo(liste) {
     <td data-l="İşlemi Yapan">${esc(f.kullanici_adi)}</td></tr>`).join('')}</tbody></table>`;
 }
 function fisTabloBagla(el) {
-  $$('[data-fis]', el).forEach(tr => tr.onclick = () => fisDetay(+tr.dataset.fis));
+  el.onclick = e => { const tr = e.target.closest('[data-fis]'); if (tr && el.contains(tr)) fisDetay(+tr.dataset.fis); };
 }
+
+/* Büyük listeler parça parça çizilir: ilk satırlar anında görünür, kalanı
+   tarayıcı boşta kaldıkça eklenir. Arama/filtre değişince eski çizim iptal olur. */
+const _parcaToken = new WeakMap();
+const bosta = f => (window.requestIdleCallback ? requestIdleCallback(f, {timeout: 100}) : setTimeout(f, 16));
+function parcaliCiz(kap, bas, liste, satir, {alt = '', ilk = 40, parca = 30} = {}) {
+  const tok = {};
+  _parcaToken.set(kap, tok);
+  kap.innerHTML = `<table class="rt">${bas}<tbody>${liste.slice(0, ilk).map(satir).join('')}</tbody></table>${alt}`;
+  const tb = kap.querySelector('tbody');
+  let i = ilk;
+  const devam = () => {
+    if (_parcaToken.get(kap) !== tok || !tb.isConnected || i >= liste.length) return;
+    tb.insertAdjacentHTML('beforeend', liste.slice(i, i + parca).map(satir).join(''));
+    i += parca;
+    bosta(devam);
+  };
+  if (i < liste.length) requestAnimationFrame(() => bosta(devam));
+  return tb;
+}
+function parcaIptal(kap) { _parcaToken.set(kap, {}); }
 
 /* ---------- Fiş detayı ---------- */
 async function fisDetay(id) {
@@ -2096,19 +2178,18 @@ VIEWS.stok = el => {
     });
     const top = l.reduce((a, v) => a + tamAdet(v, did), 0), rzTop = did ? 0 : l.reduce((a, v) => a + rezerveOf(v), 0);
     $('#ozet').textContent = `${did ? depoAd(did) + ' · ' : ''}${fAdet(l.length)} varyant · toplam ${fAdet(top)} tam parça${rzTop ? ` · ${fAdet(rzTop)} rezerve · ${fAdet(top - rzTop)} satılabilir` : ''}`;
-    const goster = l.slice(0, 500);
-    $('#liste').innerHTML = l.length ? `<table class="rt"><thead><tr><th>Model</th><th>Varyant</th><th>SKU</th><th>Kategori</th><th class="r">${did ? 'Bu depoda' : 'Tam stok'}</th><th class="r">Rezerve</th><th class="r">Satılabilir</th>${fy() ? '<th class="r">Maliyet</th><th class="r">Satış</th><th class="r">Değer (₺)</th>' : ''}</tr></thead><tbody>
-      ${goster.map(v => { const u = S.umap[v.urun_id] || {}; const f = S.fiyat[v.id]; return `<tr class="cl" data-v="${v.id}">
+    const goster = l.slice(0, 3000);
+    if (!l.length) { parcaIptal($('#liste')); $('#liste').innerHTML = `<div class="empty">${S.varyantlar.length ? 'Kayıt bulunamadı.' : (yon() ? 'Henüz ürün yok. <a href="#/urunler">Ürünler</a> ekranından ekleyin.' : 'Henüz ürün tanımlanmamış.')}</div>`; return; }
+    parcaliCiz($('#liste'), `<thead><tr><th>Model</th><th>Varyant</th><th>SKU</th><th>Kategori</th><th class="r">${did ? 'Bu depoda' : 'Tam stok'}</th><th class="r">Rezerve</th><th class="r">Satılabilir</th>${fy() ? '<th class="r">Maliyet</th><th class="r">Satış</th><th class="r">Değer (₺)</th>' : ''}</tr></thead>`, goster, v => { const u = S.umap[v.urun_id] || {}; const f = S.fiyat[v.id]; return `<tr class="cl" data-v="${v.id}">
         <td class="hd" data-l="Model"><b>${esc(u.model_kodu)}</b> · ${esc(u.model_adi)} ${!v.aktif || u.aktif === false ? '<span class="tag">Pasif</span>' : ''}</td>
-        <td data-l="Varyant">${esc(vAd(v))}${koliCubuk(v, did)}</td><td data-l="SKU">${esc(v.sku)}</td><td data-l="Kategori">${esc(u.kategori || '—')}</td>
+        <td data-l="Varyant">${esc(vAd(v))}${koliCubuk(v, did)}</td><td data-l="SKU">${esc(v.sku)}</td><td class="mgiz" data-l="Kategori">${esc(u.kategori || '—')}</td>
         <td class="r" data-l="${did ? 'Bu depoda' : 'Tam stok'}"><span class="tag ${tamAdet(v, did) > 0 ? 'g' : 'r'} num">${fAdet(tamAdet(v, did))}</span></td>
-        <td class="r num" data-l="Rezerve">${rezerveOf(v) ? `<span class="tag y num">${fAdet(rezerveOf(v))}</span>` : '<span class="muted">—</span>'}</td>
-        <td class="r num" data-l="Satılabilir"><b>${fAdet(satilabilir(v))}</b></td>
+        <td class="r num${rezerveOf(v) ? '' : ' mgiz'}" data-l="Rezerve">${rezerveOf(v) ? `<span class="tag y num">${fAdet(rezerveOf(v))}</span>` : '<span class="muted">—</span>'}</td>
+        <td class="r num${rezerveOf(v) ? '' : ' mgiz'}" data-l="Satılabilir"><b>${fAdet(satilabilir(v))}</b></td>
         ${fy() ? `<td class="r num" data-l="Maliyet">${f ? esc(fPara(f.maliyet, f.maliyet_doviz)) : '—'}</td><td class="r num" data-l="Satış">${f ? esc(fPara(f.satis, f.satis_doviz)) : '—'}</td><td class="r num" data-l="Değer">${f ? esc(fTL(v.miktar * tl(f.maliyet, f.maliyet_doviz))) : '—'}</td>` : ''}
-      </tr>`; }).join('')}</tbody></table>${l.length > 500 ? `<div class="empty">İlk 500 kayıt gösteriliyor. Aramayı daraltın.</div>` : ''}`
-      : `<div class="empty">${S.varyantlar.length ? 'Kayıt bulunamadı.' : (yon() ? 'Henüz ürün yok. <a href="#/urunler">Ürünler</a> ekranından ekleyin.' : 'Henüz ürün tanımlanmamış.')}</div>`;
-    $$('[data-v]', el).forEach(tr => tr.onclick = () => varyantDetay(+tr.dataset.v));
+      </tr>`; }, {alt: l.length > 3000 ? `<div class="empty">İlk 3000 kayıt gösteriliyor. Aramayı daraltın.</div>` : ''});
   };
+  $('#liste').onclick = e => { const tr = e.target.closest('[data-v]'); if (tr) varyantDetay(+tr.dataset.v); };
   $('#q').oninput = debounce(ciz, 150);
   ['kat', 'durum', 'pasif', 'dp'].forEach(i => $('#' + i).onchange = ciz);
   $('#durum').value = new URLSearchParams(location.hash.split('?')[1] || '').get('durum') || '';
@@ -2151,9 +2232,15 @@ VIEWS.rezervler = async el => {
   <div class="glass tw" id="liste"><div class="spin"></div></div>`;
   let veri = [];
   const yukle = async () => {
-    const {data, error} = await S.sb.from('rezervler').select('*, rezerv_satirlari(varyant_id,miktar,teslim)').order('id', {ascending: false}).limit(1000);
-    if (error) { $('#liste').innerHTML = `<div class="empty">${esc(hataMesaji(error))}</div>`; return; }
+    const no = S.rotaNo;
+    const q = () => sorgu(S.sb.from('rezervler').select('*, rezerv_satirlari(varyant_id,miktar,teslim)').order('id', {ascending: false}).limit(1000));
+    let data;
+    try { data = ONB.has('rezervler') && !veri.length ? ONB.get('rezervler') : await q(); }
+    catch (error) { if (S.rotaNo === no) $('#liste').innerHTML = `<div class="empty">${esc(hataMesaji(error))}</div>`; return; }
+    if (S.rotaNo !== no) return;
     veri = data; ciz();
+    if (data === ONB.get('rezervler')) { q().then(y => { ONB.set('rezervler', y); if (S.rotaNo === no) { veri = y; ciz(); } }).catch(() => {}); }
+    else ONB.set('rezervler', data);
   };
   const ciz = () => {
     const d = $('#rd').value, q = trLower($('#rq').value).split(/\s+/).filter(Boolean);
@@ -2637,13 +2724,13 @@ function fisFormu(el, tip) {
         <label class="f"><span>Müşteri <b class="gold-t" id="mz">*</b></span><input class="inp" name="musteri" maxlength="160" list="musteriler"></label>
         <label class="f"><span>Sipariş No</span><input class="inp" name="siparis_no" maxlength="60"></label>
         <label class="f"><span>İrsaliye No</span><input class="inp" name="irsaliye_no" maxlength="60"></label>` : ''}
-        <label class="f" style="grid-column:${cikis ? 'span 3' : transfer ? 'auto' : 'auto'}"><span>Açıklama / Not</span><input class="inp" name="aciklama" maxlength="600"></label>
+        <label class="f${cikis ? ' s3' : ''}"><span>Açıklama / Not</span><input class="inp" name="aciklama" maxlength="600"></label>
       </div>
       <datalist id="musteriler"></datalist>
     </div>
     <div class="glass card">
       <div class="row" style="margin-bottom:12px"><h3 style="margin:0">Ürünler</h3><span class="sp"></span><button type="button" class="btn sm" id="tekle">${ic('takimlar')} Takım ekle</button><button type="button" class="btn sm" id="ekle">${ic('arti')} Satır Ekle</button></div>
-      <p class="sub" style="margin:-4px 0 12px">Kolili ürünlerde <b>Tam parça</b> seçiliyse bütün koliler birlikte ${transfer ? 'taşınır' : cikis ? 'düşer' : 'artar'}; tek bir koli için listeden o koliyi seçin.</p>
+      <p class="sub" style="margin:-4px 0 12px">Kolili ürünlerde <b>Tam parça</b> bütün kolileri birlikte ${transfer ? 'taşır' : cikis ? 'düşürür' : 'artırır'}. Kolilerin adedi farklıysa <b>Koli koli adet gir</b>'i seçip her koliyi tek satırda yazın.</p>
       <div class="lines" id="lines"></div>
       <div class="total" id="tot"></div>
     </div>
@@ -2660,11 +2747,13 @@ function fisFormu(el, tip) {
   }
 
   const lines = $('#lines');
-  const satirOku = ln => ({varyant_id: $('.pick', ln).secili, miktar: parseInt($('[data-m]', ln).value, 10) || 0, koli_no: +$('[data-k]', ln).value || null});
+  const kkMod = ln => $('[data-k]', ln).value === 'hepsi';
+  const kkAdet = ln => $$('[data-kn]', ln).map(i => ({n: +i.dataset.kn, m: i.value.trim() === '' ? 0 : Number(i.value)}));
+  const satirOku = ln => ({varyant_id: $('.pick', ln).secili, miktar: kkMod(ln) ? kkAdet(ln).reduce((a, x) => a + (x.m || 0), 0) : parseInt($('[data-m]', ln).value, 10) || 0, koli_no: kkMod(ln) ? null : +$('[data-k]', ln).value || null});
   const toplam = () => {
     let adet = 0, tutar = 0;
     $$('.line', lines).forEach(ln => {
-      const m = parseInt(ln.querySelector('[data-m]').value, 10) || 0;
+      const m = satirOku(ln).miktar;
       adet += m;
       if (fy() && !transfer) {
         const f = parseNum(ln.querySelector('[data-f]').value);
@@ -2675,14 +2764,18 @@ function fisFormu(el, tip) {
   };
   const koliSecenek = (v, sec) => {
     if (!v || ksOf(v) < 2) return `<option value="">${v ? 'Tek koli' : '—'}</option>`;
-    return `<option value="">Tam parça (${ksOf(v)} koli)</option>` + Array.from({length: ksOf(v)}, (_, i) => `<option value="${i + 1}" ${sec === i + 1 ? 'selected' : ''}>Sadece koli ${i + 1}/${ksOf(v)}</option>`).join('');
+    return `<option value="">Tam parça (${ksOf(v)} koli)</option><option value="hepsi" ${sec === 'hepsi' ? 'selected' : ''}>Koli koli adet gir</option>` + Array.from({length: ksOf(v)}, (_, i) => `<option value="${i + 1}" ${sec === i + 1 ? 'selected' : ''}>Sadece koli ${i + 1}/${ksOf(v)}</option>`).join('');
   };
   const bilgi = ln => {
     const s = satirOku(ln), v = S.vmap[s.varyant_id], inf = $('.info', ln);
     if (!v) { inf.innerHTML = ''; return; }
     const d = depo(), tam = tamDepo(v, d), m = s.miktar;
     const parca = [`<b>${esc(depoAd(d))}</b>: tam ${fAdet(tam)}`];
-    if (s.koli_no) {
+    if (kkMod(ln)) {
+      const ks = koliler(v, d), yeni = kkAdet(ln).map(x => ks[x.n - 1] + (tip === 'giris' ? 1 : -1) * (x.m || 0));
+      const eksi = yeni.map((a, i) => a < 0 ? `${i + 1}/${ks.length}` : '').filter(Boolean);
+      parca.push(`Toplam ${fAdet(m)} koli · işlem sonrası tam: <b>${fAdet(Math.max(0, Math.min(...yeni)))}</b>${eksi.length ? ` — <span class="red-t">yetersiz koli: ${eksi.join(', ')}</span>` : ''}`);
+    } else if (s.koli_no) {
       const var_ = kAdet(v.id, d, s.koli_no), sonra = var_ + (tip === 'giris' ? m : -m);
       parca.push(`Koli ${s.koli_no}/${ksOf(v)}: ${fAdet(var_)} → <b class="${sonra < 0 ? 'red-t' : ''}">${fAdet(sonra)}</b>${sonra < 0 ? ' — yetersiz' : ''}`);
     } else {
@@ -2699,14 +2792,25 @@ function fisFormu(el, tip) {
     ln.className = 'line kl' + (fy() && !transfer ? ' fy' : '');
     ln.innerHTML = `<div></div>
       <label class="f"><span>Koli</span><select class="inp" data-k></select></label>
-      <label class="f"><span>Miktar</span><input class="inp num" data-m type="number" inputmode="numeric" min="1" max="1000000" step="1" value="${miktar}"></label>
+      <label class="f" data-ml><span>Miktar</span><input class="inp num" data-m type="number" inputmode="numeric" min="1" max="1000000" step="1" value="${miktar}"></label>
       ${fy() && !transfer ? `<label class="f"><span>${cikis ? 'Satış' : 'Maliyet'} fiyatı</span><input class="inp num" data-f inputmode="decimal" placeholder="0,00"></label>
       <label class="f"><span>Döviz</span><select class="inp" data-d><option value="TRY">₺ TL</option><option value="USD">$ USD</option><option value="EUR">€ EUR</option></select></label>` : ''}
       <button type="button" class="btn icon red del" title="Satırı sil" aria-label="Satırı sil">${ic('cop')}</button>
+      <div class="kk hidden" data-kk></div>
       <div class="info"></div>`;
     lines.appendChild(ln);
     const ksel = $('[data-k]', ln);
-    const koliGuncelle = (v, sec = null) => { ksel.innerHTML = koliSecenek(v, sec); ksel.disabled = !v || ksOf(v) < 2; };
+    const kkCiz = () => {
+      const v = S.vmap[$('.pick', ln).secili], acik = !!v && kkMod(ln);
+      $('[data-kk]', ln).classList.toggle('hidden', !acik);
+      $('[data-ml]', ln).classList.toggle('gizli', acik);
+      if (!acik) { $('[data-kk]', ln).innerHTML = ''; return; }
+      if ($$('[data-kn]', ln).length === ksOf(v)) return;
+      $('[data-kk]', ln).innerHTML = `<div class="kg">${Array.from({length: ksOf(v)}, (_, i) => `<label><span><b>${i + 1}/${ksOf(v)}</b> <i>· depoda ${fAdet(kAdet(v.id, depo(), i + 1))}</i></span><input class="inp num" data-kn="${i + 1}" type="number" inputmode="numeric" min="0" max="1000000" step="1" placeholder="0"></label>`).join('')}</div>`;
+      $$('[data-kn]', ln).forEach(i => { i.oninput = () => { bilgi(ln); toplam(); }; i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const t = $$('[data-kn]', ln); (t[t.indexOf(i) + 1] || $('#ekle')).focus(); } }; });
+      setTimeout(() => $('[data-kn]', ln)?.focus(), 0);
+    };
+    const koliGuncelle = (v, sec = null) => { ksel.innerHTML = koliSecenek(v, sec); ksel.disabled = !v || ksOf(v) < 2; kkCiz(); };
     const fiyatKoy = v => {
       if (!v || !fy() || transfer) return;
       const f = S.fiyat[v.id];
@@ -2718,7 +2822,7 @@ function fisFormu(el, tip) {
     });
     koliGuncelle(S.vmap[vid], koli);
     fiyatKoy(S.vmap[vid]);
-    ksel.onchange = () => bilgi(ln);
+    ksel.onchange = () => { kkCiz(); bilgi(ln); toplam(); };
     $('[data-m]', ln).oninput = () => { bilgi(ln); toplam(); };
     if (fy() && !transfer) { $('[data-f]', ln).oninput = toplam; $('[data-d]', ln).onchange = toplam; }
     $('.del', ln).onclick = () => { ln.remove(); if (!$('.line', lines)) satirEkle(); toplam(); };
@@ -2747,6 +2851,15 @@ function fisFormu(el, tip) {
     for (const ln of $$('.line', lines)) {
       const s = satirOku(ln);
       if (!s.varyant_id) { $('.pick input', ln).focus(); return toast('Her satırda ürün seçin (boş satırları silin).', 'err'); }
+      if (kkMod(ln)) {
+        const ad = kkAdet(ln);
+        const bozuk = ad.find(x => !Number.isInteger(x.m) || x.m < 0 || x.m > 1000000);
+        if (bozuk) { $(`[data-kn="${bozuk.n}"]`, ln).focus(); return toast('Koli adetleri 0 veya pozitif tam sayı olmalı.', 'err'); }
+        const dolu = ad.filter(x => x.m > 0);
+        if (!dolu.length) { $('[data-kn]', ln).focus(); return toast(`${S.vmap[s.varyant_id].sku}: en az bir kolinin adedini girin.`, 'err'); }
+        dolu.forEach(x => satirlar.push({varyant_id: s.varyant_id, miktar: x.m, koli_no: x.n}));
+        continue;
+      }
       const mk = Number($('[data-m]', ln).value);
       if (!Number.isInteger(mk) || mk < 1 || mk > 1000000) { $('[data-m]', ln).focus(); return toast('Miktar 1 veya daha büyük tam sayı olmalı.', 'err'); }
       const r = {varyant_id: s.varyant_id, miktar: mk};
@@ -2828,22 +2941,24 @@ VIEWS.hareketler = el => {
     if (sifirla) { off = 0; satirlar = []; $('#liste').innerHTML = '<div class="spin"></div>'; }
     const {data, error} = await hareketSorgu(filtre()).range(off, off + 199);
     if (error) { $('#liste').innerHTML = `<div class="empty">${esc(hataMesaji(error))}</div>`; return; }
+    const ilkSayfa = !satirlar.length;
     satirlar.push(...data); off += data.length;
     $('#daha').classList.toggle('hidden', data.length < 200);
-    $('#liste').innerHTML = satirlar.length ? `<table class="rt"><thead><tr><th>Tarih</th><th>Fiş</th><th>Ürün</th><th>Neden</th><th>Müşteri / Sipariş</th><th class="r">Miktar</th><th class="r">Kalan</th>${fy() ? '<th class="r">Tutar (₺)</th>' : ''}<th>Kullanıcı</th></tr></thead><tbody>
-      ${satirlar.map(h => { const f = h.fisler, v = S.vmap[h.varyant_id] || {}, p = hfOf(h); return `<tr class="cl" data-fis="${f.id}">
+    const satirHtml = h => { const f = h.fisler, v = S.vmap[h.varyant_id] || {}, p = hfOf(h); return `<tr class="cl" data-fis="${f.id}">
         <td class="hd" data-l="Tarih"><span class="num">${esc(fTarih(h.created_at))}</span> · <b class="gold-t">${esc(f.fis_no)}</b>${f.iptal_edildi ? ' <span class="tag r">İptal</span>' : ''}</td>
         <td data-l="Fiş"><span class="tag ${TIP_RENK[f.tip]}">${TIP[f.tip]}</span></td>
         <td data-l="Ürün">${esc(vTam(v))}<div class="sub">${esc(v.sku)} · ${esc(depoAd(h.depo_id))}${h.koli_no ? ` · koli ${h.koli_no}/${ksOf(v)}` : ''}</div></td>
         <td data-l="Neden">${esc(f.neden)}</td>
         <td data-l="Müşteri">${esc([f.musteri, f.siparis_no && 'Sip: ' + f.siparis_no, f.irsaliye_no && 'İrs: ' + f.irsaliye_no].filter(Boolean).join(' · ') || '—')}</td>
-        <td class="r num ${h.yon > 0 ? 'green-t' : 'red-t'}" data-l="Miktar">${h.yon > 0 ? '+' : '−'}${fAdet(h.miktar)}</td>
+        <td class="r num ${f.tip === 'transfer' ? '' : h.yon > 0 ? 'green-t' : 'red-t'}" data-l="Miktar">${h.yon > 0 ? '+' : '−'}${fAdet(h.miktar)}</td>
         <td class="r num" data-l="Kalan">${fAdet(h.kalan_sonra)}</td>
         ${fy() ? `<td class="r num" data-l="Tutar">${p ? esc(fTL(p.tutar_tl)) : '—'}</td>` : ''}
-        <td data-l="Kullanıcı">${esc(f.kullanici_adi)}</td></tr>`; }).join('')}</tbody></table>`
-      : '<div class="empty">Bu filtrelerle hareket bulunamadı.</div>';
-    fisTabloBagla($('#liste'));
+        <td data-l="Kullanıcı">${esc(f.kullanici_adi)}</td></tr>`; };
+    if (!ilkSayfa && $('#liste tbody')) { $('#liste tbody').insertAdjacentHTML('beforeend', data.map(satirHtml).join('')); return; }
+    if (!satirlar.length) { $('#liste').innerHTML = '<div class="empty">Bu filtrelerle hareket bulunamadı.</div>'; return; }
+    parcaliCiz($('#liste'), `<thead><tr><th>Tarih</th><th>Fiş</th><th>Ürün</th><th>Neden</th><th>Müşteri / Sipariş</th><th class="r">Miktar</th><th class="r">Kalan</th>${fy() ? '<th class="r">Tutar (₺)</th>' : ''}<th>Kullanıcı</th></tr></thead>`, satirlar, satirHtml);
   };
+  fisTabloBagla($('#liste'));
   ['bas', 'bit', 'tip'].forEach(i => $('#' + i).onchange = () => yukle(true));
   $('#ara').oninput = debounce(() => yukle(true), 350);
   $('#daha').onclick = e => mesgul(e.currentTarget, () => yukle(false));
@@ -2861,8 +2976,7 @@ VIEWS.hareketler = el => {
 VIEWS.sayim = async el => {
   const id = +(new URLSearchParams(location.hash.split('?')[1] || '').get('id')) || null;
   if (id) return sayimDetay(el, id);
-  const {data, error} = await S.sb.from('sayimlar').select('*').order('id', {ascending: false}).limit(50);
-  if (error) throw error;
+  const data = await onbellek('sayimlar', () => sorgu(S.sb.from('sayimlar').select('*').order('id', {ascending: false}).limit(50)));
   const DURUM = {acik: '<span class="tag y">Açık</span>', tamamlandi: '<span class="tag g">Tamamlandı</span>', iptal: '<span class="tag r">İptal</span>'};
   $('#ust').innerHTML = `<button class="btn gold" id="yeni">${ic('arti')} Yeni Sayım</button>`;
   el.innerHTML = `<div class="warn">Sayım depo depo yapılır. Kolili ürünlerde her koli ayrı sayılır. Yalnızca sayılan koliler değerlendirilir; tamamlandığında fazlalar <b>Sayım fazlası</b>, eksikler <b>Sayım eksiği</b> fişi olarak otomatik işlenir.</div>
@@ -2971,25 +3085,23 @@ async function sayimDetay(el, id) {
       if (gos === 'fark') { const f = vFark(v); if (!f || (!f.art && !f.eks)) return false; }
       if (gos === 'stokta' && !koliler(v, did).some(Boolean)) return false;
       return q.every(t => trLower(`${u.model_kodu} ${u.model_adi} ${v.sku} ${v.renk} ${v.kumas} ${v.ebat}`).includes(t));
-    }).slice(0, 300);
+    }).slice(0, 1000);
     const giris = (v, n) => {
       const key = anahtar(v.id, n), f = fiili[key];
       return acik ? `<input class="inp num" style="text-align:right" type="number" inputmode="numeric" min="0" step="1" data-sv="${key}" value="${f ?? ''}" placeholder="—">`
         : `<span class="num">${f === undefined ? '—' : fAdet(f)}</span>`;
     };
-    $('#liste').innerHTML = l.length ? `<table class="rt"><thead><tr><th>Ürün</th><th class="r">Sistem</th><th class="r" style="min-width:150px">Sayılan</th><th class="r">Fark</th></tr></thead><tbody>
-    ${l.map(v => `<tr data-row="${v.id}">
+    if (!l.length) { parcaIptal($('#liste')); $('#liste').innerHTML = '<div class="empty">Kayıt yok.</div>'; return; }
+    parcaliCiz($('#liste'), `<thead><tr><th>Ürün</th><th class="r">Sistem</th><th class="r" style="min-width:150px">Sayılan</th><th class="r">Fark</th></tr></thead>`, l, v => `<tr data-row="${v.id}">
       <td class="hd" data-l="Ürün">${esc(vTam(v))}<div class="sub">${esc(v.sku)}${ksOf(v) > 1 ? ` · ${ksOf(v)} koli` : ''}</div></td>
       <td class="r num" data-l="Sistem" data-sis>${ksOf(v) > 1 ? `tam ${fAdet(tamDepo(v, did))}` : fAdet(sis(v.id, 1))}</td>
       <td class="r" data-l="Sayılan">${ksOf(v) > 1 ? `<div class="kg">${Array.from({length: ksOf(v)}, (_, i) => `<label><span>${i + 1}/${ksOf(v)} <i data-ks="${v.id}:${i + 1}">sis. ${fAdet(sis(v.id, i + 1))}</i></span>${giris(v, i + 1)}</label>`).join('')}</div>` : `<div style="max-width:130px;margin-left:auto">${giris(v, 1)}</div>`}</td>
-      <td class="r num" data-l="Fark" data-fark>${farkHucre(v)}</td></tr>`).join('')}
-    </tbody></table>${l.length === 300 ? '<div class="empty">İlk 300 ürün gösteriliyor; aramayla daraltın.</div>' : ''}` : '<div class="empty">Kayıt yok.</div>';
-    $$('[data-sv]', el).forEach(inp => {
-      const key = inp.dataset.sv;
-      inp.oninput = () => { inp.style.borderColor = 'hsl(var(--primary))'; planla(key, inp); };
-      inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const all = $$('[data-sv]', el); all[all.indexOf(inp) + 1]?.focus(); } };
-    });
+      <td class="r num" data-l="Fark" data-fark>${farkHucre(v)}</td></tr>`,
+      {alt: l.length === 1000 ? '<div class="empty">İlk 1000 ürün gösteriliyor; aramayla daraltın.</div>' : '', ilk: 30, parca: 20});
   };
+  // sayım kutuları: tek dinleyici (satırlar parça parça çizildiği için)
+  $('#liste').oninput = e => { const inp = e.target.closest('[data-sv]'); if (!inp) return; inp.style.borderColor = 'hsl(var(--primary))'; planla(inp.dataset.sv, inp); };
+  $('#liste').onkeydown = e => { const inp = e.target.closest('[data-sv]'); if (!inp || e.key !== 'Enter') return; e.preventDefault(); const all = $$('[data-sv]', el); all[all.indexOf(inp) + 1]?.focus(); };
   $('#q').oninput = debounce(ciz, 150);
   $('#gos').onchange = ciz;
   ciz(); ozet();
@@ -3232,14 +3344,15 @@ VIEWS.urunler = el => {
   const ciz = () => {
     const q = trLower($('#q').value).split(/\s+/).filter(Boolean), pasif = $('#pasif').checked;
     const l = S.urunler.filter(u => (pasif || u.aktif) && q.every(t => trLower(`${u.model_kodu} ${u.model_adi} ${u.kategori}`).includes(t)));
-    $('#liste').innerHTML = l.length ? `<table class="rt"><thead><tr><th>Model Kodu</th><th>Model Adı</th><th>Kategori</th><th class="r">Varyant</th><th class="r">Toplam Stok</th><th>Durum</th></tr></thead><tbody>
-      ${l.map(u => { const vs = S.varyantlar.filter(v => v.urun_id === u.id); return `<tr class="cl" data-u="${u.id}">
+    if (!l.length) { parcaIptal($('#liste')); $('#liste').innerHTML = `<div class="empty">${S.urunler.length ? 'Kayıt bulunamadı.' : 'Henüz ürün yok. "Yeni Ürün" ile başlayın.'}</div>`; return; }
+    const vGrup = {};
+    S.varyantlar.forEach(v => (vGrup[v.urun_id] ||= []).push(v));
+    parcaliCiz($('#liste'), `<thead><tr><th>Model Kodu</th><th>Model Adı</th><th>Kategori</th><th class="r">Varyant</th><th class="r">Toplam Stok</th><th>Durum</th></tr></thead>`, l, u => { const vs = vGrup[u.id] || []; return `<tr class="cl" data-u="${u.id}">
         <td class="hd" data-l="Model Kodu"><b class="gold-t">${esc(u.model_kodu)}</b></td><td data-l="Model Adı">${esc(u.model_adi)}</td><td data-l="Kategori">${esc(u.kategori || '—')}</td>
         <td class="r num" data-l="Varyant">${fAdet(vs.length)}</td><td class="r num" data-l="Toplam Stok">${fAdet(vs.reduce((a, v) => a + v.miktar, 0))}</td>
-        <td data-l="Durum">${u.aktif ? '<span class="tag g">Aktif</span>' : '<span class="tag">Pasif</span>'}</td></tr>`; }).join('')}</tbody></table>`
-      : `<div class="empty">${S.urunler.length ? 'Kayıt bulunamadı.' : 'Henüz ürün yok. "Yeni Ürün" ile başlayın.'}</div>`;
-    $$('[data-u]', el).forEach(tr => tr.onclick = () => urunDuzenle(+tr.dataset.u));
+        <td data-l="Durum">${u.aktif ? '<span class="tag g">Aktif</span>' : '<span class="tag">Pasif</span>'}</td></tr>`; });
   };
+  $('#liste').onclick = e => { const tr = e.target.closest('[data-u]'); if (tr) urunDuzenle(+tr.dataset.u); };
   $('#q').oninput = debounce(ciz, 150);
   $('#pasif').onchange = ciz;
   $('#yeni').onclick = () => urunDuzenle(null);
@@ -3351,8 +3464,7 @@ function urunDuzenle(id) {
 
 /* ---------- Kullanıcılar (yönetici) ---------- */
 VIEWS.kullanicilar = async el => {
-  const {data, error} = await S.sb.from('profiles').select('*').order('created_at');
-  if (error) throw error;
+  const data = await onbellek('kullanicilar', () => sorgu(S.sb.from('profiles').select('*').order('created_at')));
   $('#ust').innerHTML = `<button class="btn gold" id="yeni">${ic('arti')} Yeni Kullanıcı</button>`;
   const bekleyen = data.filter(p => !p.aktif).length;
   el.innerHTML = `${bekleyen ? `<div class="warn">${bekleyen} hesap pasif / onay bekliyor.</div>` : ''}
@@ -3450,7 +3562,7 @@ function logoOku(dosya) {
 }
 
 VIEWS.ayarlar = async el => {
-  const {data: lgv} = await S.sb.from('ayarlar').select('logo_acik,logo_koyu').eq('id', 1).single();
+  const lgv = await onbellek('logolar', () => sorgu(S.sb.from('ayarlar').select('logo_acik,logo_koyu').eq('id', 1).single())).catch(() => null);
   const lg = {acik: guvenliLogo(lgv?.logo_acik), koyu: guvenliLogo(lgv?.logo_koyu)};
   const onizle = () => ['acik', 'koyu'].forEach(t => {
     const src = lg[t] || lg[t === 'acik' ? 'koyu' : 'acik'];
@@ -3507,6 +3619,7 @@ VIEWS.ayarlar = async el => {
   $$('[data-lk]', el).forEach(b => b.onclick = () => { lg[b.dataset.lk] = null; onizle(); });
   $('#lg-kaydet').onclick = e => mesgul(e.currentTarget, async () => {
     const {error} = await S.sb.from('ayarlar').update({logo_acik: lg.acik, logo_koyu: lg.koyu}).eq('id', 1);
+    ONB.delete('logolar');
     if (error) return toast(hataMesaji(error), 'err');
     markaKaydet({logo_acik: lg.acik, logo_koyu: lg.koyu});
     await markaYukle(true);
