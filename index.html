@@ -102,6 +102,8 @@ input[type=date].inp{cursor:pointer}
 .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .grid>.s3{grid-column:span 3}
+table.rt.sabit{table-layout:fixed;width:100%}
+table.rt.sabit td,table.rt.sabit th{overflow-wrap:anywhere}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row.end{justify-content:flex-end}
 .sp{flex:1}
@@ -383,9 +385,10 @@ html:not(.dark) .lg-koyu{display:none!important}
 .cevrimdisi{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));z-index:150;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:hsl(var(--destructive));color:hsl(var(--destructive-foreground));font-size:13px;font-weight:600;box-shadow:0 10px 25px -5px rgba(0,0,0,.3)}
 .cevrimdisi svg{width:16px;height:16px}
 /* ekran geçişi: anında açılan ekranlarda dönen simge görünmez, kısa bir yumuşak geçiş olur */
+.ov-bekle{animation:fi .1s ease;background:rgba(0,0,0,.45)}
 .spin.gec{opacity:0;animation:sp .7s linear infinite,gorun .01s linear .25s forwards}
 @keyframes gorun{to{opacity:1}}
-#v.gir{animation:vgir .18s ease-out}
+#v.gir{animation:vgir .12s ease-out}
 @keyframes vgir{from{opacity:.35}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
@@ -1950,10 +1953,10 @@ VIEWS.panel = async el => {
   const bas8 = haftaBasi(new Date()); bas8.setDate(bas8.getDate() - 7 * 7);
 
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul';
-  const [oz, sonR] = await Promise.all([
+  const [oz, sonR] = await onbellek('panel:' + isoGun(bugun), async () => (await Promise.all([
     S.sb.rpc('panel_ozet', {p_bas: bas8.toISOString(), p_bugun: bugun.toISOString(), p_tz: tz}),
     S.sb.from('fisler').select('id,fis_no,tip,neden,musteri,kullanici_adi,created_at,iptal_edildi,hareketler(miktar)').order('id', {ascending: false}).limit(7)
-  ]);
+  ])).map(r => ({data: r.data, error: r.error ? {message: r.error.message, code: r.error.code} : null})));
   if (sonR.error) throw sonR.error;
   const son = sonR.data;
   let bg = 0, bc = 0, acikSayim = 0, haftaSunucu = null, hareket8 = [];
@@ -2073,10 +2076,12 @@ function fisTabloBagla(el) {
    tarayıcı boşta kaldıkça eklenir. Arama/filtre değişince eski çizim iptal olur. */
 const _parcaToken = new WeakMap();
 const bosta = f => (window.requestIdleCallback ? requestIdleCallback(f, {timeout: 100}) : setTimeout(f, 16));
-function parcaliCiz(kap, bas, liste, satir, {alt = '', ilk = 40, parca = 30} = {}) {
+function parcaliCiz(kap, bas, liste, satir, {alt = '', ilk = 40, parca = 30, kolon = null} = {}) {
   const tok = {};
   _parcaToken.set(kap, tok);
-  kap.innerHTML = `<table class="rt">${bas}<tbody>${liste.slice(0, ilk).map(satir).join('')}</tbody></table>${alt}`;
+  // sütun genişlikleri sabit: satırlar eklendikçe tablo zıplamaz, yerleşim de hızlanır
+  const cg = kolon ? `<colgroup>${kolon.map(w => `<col style="width:${w}">`).join('')}</colgroup>` : '';
+  kap.innerHTML = `<table class="rt${kolon ? ' sabit' : ''}">${cg}${bas}<tbody>${liste.slice(0, ilk).map(satir).join('')}</tbody></table>${alt}`;
   const tb = kap.querySelector('tbody');
   let i = ilk;
   const devam = () => {
@@ -2091,7 +2096,8 @@ function parcaliCiz(kap, bas, liste, satir, {alt = '', ilk = 40, parca = 30} = {
 function parcaIptal(kap) { _parcaToken.set(kap, {}); }
 
 /* ---------- Fiş detayı ---------- */
-async function fisDetay(id) {
+const fisDetay = bekleyerekAc(_fisDetay);
+async function _fisDetay(id) {
   const secim = `*, hareketler(id,varyant_id,miktar,yon,kalan_sonra,depo_id,koli_no${fy() ? ',hareket_fiyat(birim_fiyat,doviz,kur,tutar_tl)' : ''})`;
   const {data: f, error} = await S.sb.from('fisler').select(secim).eq('id', id).single();
   if (error) return toast(hataMesaji(error), 'err');
@@ -2187,7 +2193,8 @@ VIEWS.stok = el => {
         <td class="r num${rezerveOf(v) ? '' : ' mgiz'}" data-l="Rezerve">${rezerveOf(v) ? `<span class="tag y num">${fAdet(rezerveOf(v))}</span>` : '<span class="muted">—</span>'}</td>
         <td class="r num${rezerveOf(v) ? '' : ' mgiz'}" data-l="Satılabilir"><b>${fAdet(satilabilir(v))}</b></td>
         ${fy() ? `<td class="r num" data-l="Maliyet">${f ? esc(fPara(f.maliyet, f.maliyet_doviz)) : '—'}</td><td class="r num" data-l="Satış">${f ? esc(fPara(f.satis, f.satis_doviz)) : '—'}</td><td class="r num" data-l="Değer">${f ? esc(fTL(v.miktar * tl(f.maliyet, f.maliyet_doviz))) : '—'}</td>` : ''}
-      </tr>`; }, {alt: l.length > 3000 ? `<div class="empty">İlk 3000 kayıt gösteriliyor. Aramayı daraltın.</div>` : ''});
+      </tr>`; }, {alt: l.length > 3000 ? `<div class="empty">İlk 3000 kayıt gösteriliyor. Aramayı daraltın.</div>` : '',
+        kolon: fy() ? ['19%', '20%', '15%', '8%', '7%', '6%', '7%', '6%', '6%', '6%'] : ['22%', '25%', '18%', '9%', '9%', '8%', '9%']});
   };
   $('#liste').onclick = e => { const tr = e.target.closest('[data-v]'); if (tr) varyantDetay(+tr.dataset.v); };
   $('#q').oninput = debounce(ciz, 150);
@@ -2197,23 +2204,47 @@ VIEWS.stok = el => {
   S.canli = {yerel: ciz};
 };
 
-async function varyantDetay(id) {
+const VD_ONB = new Map();
+function varyantDetay(id) {
   const v = S.vmap[id]; if (!v) return;
-  const {data, error} = await S.sb.from('hareketler').select('id,miktar,yon,kalan_sonra,created_at,depo_id,koli_no,fisler(id,fis_no,tip,neden,musteri,kullanici_adi)').eq('varyant_id', id).order('id', {ascending: false}).limit(100);
-  if (error) return toast(hataMesaji(error), 'err');
+  const hareketHtml = data => data.length ? `<div class="glass tw"><table class="rt"><thead><tr><th>Tarih</th><th>Fiş</th><th>Neden</th><th>Depo / Koli</th><th>Müşteri</th><th class="r">Miktar</th><th class="r">Kalan</th></tr></thead><tbody>
+    ${data.map(h => `<tr class="cl" data-fis="${h.fisler?.id}"><td class="hd num" data-l="Tarih">${esc(fTarih(h.created_at))}</td><td data-l="Fiş"><b class="gold-t">${esc(h.fisler?.fis_no)}</b></td><td data-l="Neden">${esc(h.fisler?.neden)}</td><td data-l="Depo / Koli">${esc(depoAd(h.depo_id))}${h.koli_no ? ` · ${h.koli_no}/${ksOf(v)}` : ''}</td><td data-l="Müşteri">${esc(h.fisler?.musteri || '—')}</td>
+      <td class="r num ${h.fisler?.tip === 'transfer' ? '' : h.yon > 0 ? 'green-t' : 'red-t'}" data-l="Miktar">${h.yon > 0 ? '+' : '−'}${fAdet(h.miktar)}</td><td class="r num" data-l="Kalan">${fAdet(h.kalan_sonra)}</td></tr>`).join('')}
+    </tbody></table></div><p class="sub" style="margin-top:8px">Son 100 hareket gösterilir.</p>` : '<div class="empty">Bu ürün için hareket yok.</div>';
+  const onb = VD_ONB.get(id);
+  const data = onb || null;
   const m = modal({
     baslik: esc(vTam(v)), genis: true,
     govde: `<div class="row" style="margin-bottom:14px"><span class="tag y">SKU: ${esc(v.sku)}</span><span class="tag ${v.miktar > 0 ? 'g' : 'r'}">Mevcut: ${fAdet(v.miktar)} adet</span>${rezerveOf(v) ? `<span class="tag y">Rezerve: ${fAdet(rezerveOf(v))}</span><span class="tag g">Satılabilir: ${fAdet(satilabilir(v))}</span><a class="btn sm" href="#/rezervler" data-kapat>Rezervleri gör</a>` : ''}${ksOf(v) > 1 ? `<span class="tag b">${ksOf(v)} koli</span>` : ''}</div>
     ${(() => { const ds = S.depolar.filter(d => d.aktif || koliler(v, d.id).some(Boolean)); if (!ds.length) return '';
       return `<div class="glass tw" style="margin-bottom:14px"><table class="rt"><thead><tr><th>Depo</th>${ksOf(v) > 1 ? Array.from({length: ksOf(v)}, (_, i) => `<th class="r">Koli ${i + 1}/${ksOf(v)}</th>`).join('') : ''}<th class="r">Tam</th></tr></thead><tbody>
       ${ds.map(d => { const k = koliler(v, d.id), t = tamDepo(v, d.id), mx = Math.max(...k); return `<tr><td class="hd" data-l="Depo">${esc(d.ad)}</td>${ksOf(v) > 1 ? k.map((a, i) => `<td class="r num ${mx !== t && a === t ? 'red-t' : ''}" data-l="Koli ${i + 1}/${k.length}">${fAdet(a)}${a > t ? ` <span class="sub">(+${fAdet(a - t)})</span>` : ''}</td>`).join('') : ''}<td class="r num" data-l="Tam"><b>${fAdet(t)}</b></td></tr>`; }).join('')}</tbody></table></div>`; })()}
-    ${data.length ? `<div class="glass tw"><table class="rt"><thead><tr><th>Tarih</th><th>Fiş</th><th>Neden</th><th>Depo / Koli</th><th>Müşteri</th><th class="r">Miktar</th><th class="r">Kalan</th></tr></thead><tbody>
-    ${data.map(h => `<tr class="cl" data-fis="${h.fisler?.id}"><td class="hd num" data-l="Tarih">${esc(fTarih(h.created_at))}</td><td data-l="Fiş"><b class="gold-t">${esc(h.fisler?.fis_no)}</b></td><td data-l="Neden">${esc(h.fisler?.neden)}</td><td data-l="Depo / Koli">${esc(depoAd(h.depo_id))}${h.koli_no ? ` · ${h.koli_no}/${ksOf(v)}` : ''}</td><td data-l="Müşteri">${esc(h.fisler?.musteri || '—')}</td>
-      <td class="r num ${h.yon > 0 ? 'green-t' : 'red-t'}" data-l="Miktar">${h.yon > 0 ? '+' : '−'}${fAdet(h.miktar)}</td><td class="r num" data-l="Kalan">${fAdet(h.kalan_sonra)}</td></tr>`).join('')}
-    </tbody></table></div><p class="sub" style="margin-top:8px">Son 100 hareket gösterilir.</p>` : '<div class="empty">Bu ürün için hareket yok.</div>'}`,
+    <div id="vd-h">${data ? hareketHtml(data) : '<div class="glass tw"><div class="spin" style="margin:28px auto"></div></div>'}</div>`,
     alt: `<a class="btn" href="#/giris?v=${id}" data-kapat>${ic('giris')} Giriş</a><a class="btn" href="#/cikis?v=${id}" data-kapat>${ic('cikis')} Çıkış</a>${S.depolar.filter(d => d.aktif).length > 1 ? `<a class="btn" href="#/transfer?v=${id}" data-kapat>${ic('transfer')} Transfer</a>` : ''}<button class="btn gold" data-kapat>Kapat</button>`
   });
   fisTabloBagla(m);
+  S.sb.from('hareketler').select('id,miktar,yon,kalan_sonra,created_at,depo_id,koli_no,fisler(id,fis_no,tip,neden,musteri,kullanici_adi)').eq('varyant_id', id).order('id', {ascending: false}).limit(100)
+    .then(({data: yeni, error}) => {
+      const yer = $('#vd-h', m);
+      if (!yer || !yer.isConnected) return;
+      if (error) { if (!onb) yer.innerHTML = `<div class="empty">${esc(hataMesaji(error))}</div>`; return; }
+      VD_ONB.set(id, yeni);
+      if (!onb || JSON.stringify(onb) !== JSON.stringify(yeni)) yer.innerHTML = hareketHtml(yeni);
+    });
+}
+
+/* Sunucudan veri bekleyen pencereler: tıklar tıklamaz hafif bir "yükleniyor" penceresi görünür */
+function bekleyerekAc(fn) {
+  return (...a) => {
+    let ph = null;
+    const t = setTimeout(() => {
+      ph = document.createElement('div');
+      ph.className = 'ov ov-bekle';
+      ph.innerHTML = '<div class="modal" style="max-width:420px"><div class="mb"><div class="spin" style="margin:28px auto"></div></div></div>';
+      document.body.appendChild(ph);
+    }, 60);
+    return Promise.resolve(fn(...a)).finally(() => { clearTimeout(t); ph?.remove(); });
+  };
 }
 
 /* ---------- Rezervler (siparişe ayrılan stok) ---------- */
@@ -2324,7 +2355,8 @@ function rezervYeni(sonra) {
   };
 }
 
-async function rezervDetay(id, sonra) {
+const rezervDetay = bekleyerekAc(_rezervDetay);
+async function _rezervDetay(id, sonra) {
   const [{data: r, error}, {data: fisler}] = await Promise.all([
     S.sb.from('rezervler').select('*, rezerv_satirlari(varyant_id,miktar,teslim)').eq('id', id).single(),
     S.sb.from('fisler').select('id,fis_no,created_at,iptal_edildi,irsaliye_no').eq('rezerv_id', id).order('id')
@@ -2956,7 +2988,7 @@ VIEWS.hareketler = el => {
         <td data-l="Kullanıcı">${esc(f.kullanici_adi)}</td></tr>`; };
     if (!ilkSayfa && $('#liste tbody')) { $('#liste tbody').insertAdjacentHTML('beforeend', data.map(satirHtml).join('')); return; }
     if (!satirlar.length) { $('#liste').innerHTML = '<div class="empty">Bu filtrelerle hareket bulunamadı.</div>'; return; }
-    parcaliCiz($('#liste'), `<thead><tr><th>Tarih</th><th>Fiş</th><th>Ürün</th><th>Neden</th><th>Müşteri / Sipariş</th><th class="r">Miktar</th><th class="r">Kalan</th>${fy() ? '<th class="r">Tutar (₺)</th>' : ''}<th>Kullanıcı</th></tr></thead>`, satirlar, satirHtml);
+    parcaliCiz($('#liste'), `<thead><tr><th>Tarih</th><th>Fiş</th><th>Ürün</th><th>Neden</th><th>Müşteri / Sipariş</th><th class="r">Miktar</th><th class="r">Kalan</th>${fy() ? '<th class="r">Tutar (₺)</th>' : ''}<th>Kullanıcı</th></tr></thead>`, satirlar, satirHtml, {kolon: fy() ? ['17%', '7%', '24%', '9%', '13%', '7%', '6%', '8%', '9%'] : ['18%', '8%', '27%', '10%', '14%', '7%', '7%', '9%']});
   };
   fisTabloBagla($('#liste'));
   ['bas', 'bit', 'tip'].forEach(i => $('#' + i).onchange = () => yukle(true));
@@ -3097,7 +3129,7 @@ async function sayimDetay(el, id) {
       <td class="r num" data-l="Sistem" data-sis>${ksOf(v) > 1 ? `tam ${fAdet(tamDepo(v, did))}` : fAdet(sis(v.id, 1))}</td>
       <td class="r" data-l="Sayılan">${ksOf(v) > 1 ? `<div class="kg">${Array.from({length: ksOf(v)}, (_, i) => `<label><span>${i + 1}/${ksOf(v)} <i data-ks="${v.id}:${i + 1}">sis. ${fAdet(sis(v.id, i + 1))}</i></span>${giris(v, i + 1)}</label>`).join('')}</div>` : `<div style="max-width:130px;margin-left:auto">${giris(v, 1)}</div>`}</td>
       <td class="r num" data-l="Fark" data-fark>${farkHucre(v)}</td></tr>`,
-      {alt: l.length === 1000 ? '<div class="empty">İlk 1000 ürün gösteriliyor; aramayla daraltın.</div>' : '', ilk: 30, parca: 20});
+      {alt: l.length === 1000 ? '<div class="empty">İlk 1000 ürün gösteriliyor; aramayla daraltın.</div>' : '', ilk: 30, parca: 20, kolon: ['34%', '12%', '42%', '12%']});
   };
   // sayım kutuları: tek dinleyici (satırlar parça parça çizildiği için)
   $('#liste').oninput = e => { const inp = e.target.closest('[data-sv]'); if (!inp) return; inp.style.borderColor = 'hsl(var(--primary))'; planla(inp.dataset.sv, inp); };
@@ -3350,7 +3382,7 @@ VIEWS.urunler = el => {
     parcaliCiz($('#liste'), `<thead><tr><th>Model Kodu</th><th>Model Adı</th><th>Kategori</th><th class="r">Varyant</th><th class="r">Toplam Stok</th><th>Durum</th></tr></thead>`, l, u => { const vs = vGrup[u.id] || []; return `<tr class="cl" data-u="${u.id}">
         <td class="hd" data-l="Model Kodu"><b class="gold-t">${esc(u.model_kodu)}</b></td><td data-l="Model Adı">${esc(u.model_adi)}</td><td data-l="Kategori">${esc(u.kategori || '—')}</td>
         <td class="r num" data-l="Varyant">${fAdet(vs.length)}</td><td class="r num" data-l="Toplam Stok">${fAdet(vs.reduce((a, v) => a + v.miktar, 0))}</td>
-        <td data-l="Durum">${u.aktif ? '<span class="tag g">Aktif</span>' : '<span class="tag">Pasif</span>'}</td></tr>`; });
+        <td data-l="Durum">${u.aktif ? '<span class="tag g">Aktif</span>' : '<span class="tag">Pasif</span>'}</td></tr>`; }, {kolon: ['22%', '34%', '15%', '9%', '11%', '9%']});
   };
   $('#liste').onclick = e => { const tr = e.target.closest('[data-u]'); if (tr) urunDuzenle(+tr.dataset.u); };
   $('#q').oninput = debounce(ciz, 150);
